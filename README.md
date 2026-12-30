@@ -18,22 +18,23 @@ End-to-end MLOps and Generative AI incident triage service combining a SageMaker
    - `POST /triage` — Calls the live `incident-triage-serverless` endpoint in `ap-south-1`, passes predicted severity and redacted description to `generate_handover_brief`, and degrades gracefully (`"status": "unavailable"`) if Bedrock returns a `ClientError` or `BotoCoreError`.
 
 ```mermaid
-flowchart LR
+flowchart TD
     subgraph PartA["Part A - ML Pipeline and CI/CD (ap-south-1)"]
         Data["data/synthetic_incidents.csv"] --> S3["Amazon S3<br/>applied-ai-triage-nirmani-2026"]
         S3 --> Pipe["5-Step SageMaker Pipeline<br/>Preprocess -> Train -> Evaluate<br/>-> MacroF1 Gate (>=0.80) -> Register"]
-        Pipe --> Reg["Model Registry<br/>IncidentTriageModelGroup/1<br/>(Approved)"]
+        Pipe --> Reg["Model Registry<br/>IncidentTriageModelGroup/1 (Approved)"]
         Reg --> GHA["GitHub Actions CI/CD<br/>deploy-model.yml (9874f13)"]
-        GHA --> EP["SageMaker Serverless Endpoint<br/>incident-triage-serverless"]
+        GHA --> EP["SageMaker Serverless Endpoint<br/>incident-triage-serverless (InService)"]
     end
 
-    subgraph Runtime["Unified Inference Service (FastAPI)"]
+    subgraph Runtime["Part B and Unified Inference Service (FastAPI)"]
         User["Client / Swagger UI"] --> API["app/main.py<br/>GET /health | POST /triage"]
-        API -->|"SigV4 (IAM)"| EP
         API --> HO["fm_service/handover_service.py<br/>Regex PII Redaction -> Fence Strip<br/>-> Pydantic HandoverBrief Validation"]
         HO -->|"Converse API + Optional Guardrail"| BR["Amazon Bedrock (ap-south-1)<br/>apac.amazon.nova-lite-v1:0"]
         BR -. "ThrottlingException (0.0 quota)" .-> FB["Graceful Fallback<br/>HTTP 200 | status: unavailable"]
     end
+
+    EP <-->|"POST /triage (SigV4 / IAM)"| API
 ```
 
 ## Repository Structure
