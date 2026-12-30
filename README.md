@@ -1,4 +1,4 @@
-﻿# Applied AI Incident Triage
+# Applied AI Incident Triage
 
 End-to-end MLOps and Generative AI incident triage service combining a SageMaker Serverless severity classifier (Part A) with an Amazon Bedrock shift-handover generator (Part B) behind a unified FastAPI application.
 
@@ -67,6 +67,6 @@ Open `http://127.0.0.1:8000/docs` to test `POST /triage` interactively.
 
 ## Current Verification Status
 
-- **Part A (Live in `ap-south-1`):** All 5 SageMaker Pipeline steps succeeded, CI/CD Run #1 (`9874113` on `main`) passed in `3m 34s`, and `incident-triage-serverless` returned `{"predictions": ["Critical"], "confidence": [0.7945]}` via `POST /triage`.
+- **Part A (Live in `ap-south-1`):** All 5 SageMaker Pipeline steps succeeded, CI/CD Run #1 (`9874f13` on `main`) passed in `3m 34s`, and `incident-triage-serverless` returned `{"predictions": ["Critical"], "confidence": [0.7945]}` via `POST /triage`.
 - **Automated Tests:** 10 offline unit/API tests passing in `1.39s` (`test_api.py`, `test_evaluation_gate.py`, `test_handover_service.py`).
 - **Part B Live Invocation:** Blocked by AWS Free Plan account-level Bedrock throttling (`ThrottlingException: Too many tokens per day`) across both `ap-south-1` and `us-east-1` as of December 30, 2026; see `docs/technical_decision_note.md`.
