@@ -1,1 +1,72 @@
-# applied-ai-incident-triage
+﻿# Applied AI Incident Triage
+
+End-to-end MLOps and Generative AI incident triage service combining a SageMaker Serverless severity classifier (Part A) with an Amazon Bedrock shift-handover generator (Part B) behind a unified FastAPI application.
+
+## Architecture
+
+1. **Part A — Tabular Severity Classification (`ml_pipeline/`, `ap-south-1`)**
+   - 5-step SageMaker Pipeline (`preprocess.py` → `train.py` → `evaluate.py` → Model Registry approval gate).
+   - Approved model version registered in `IncidentTriageModelGroup` (v1) with `macro_f1: 1.0` and `accuracy: 1.0` on clean synthetic data (`data/synthetic_incidents.csv`).
+   - GitHub Actions CI/CD (`.github/workflows/deploy-model.yml`) deploys the approved model to the `incident-triage-serverless` SageMaker Serverless endpoint (`ap-south-1`).
+
+2. **Part B — Shift-Handover Generation (`fm_service/handover_service.py`)**
+   - Regex-based local PII redaction (emails, phone numbers, `EMP-*` IDs, and labeled reporter/caller/supervisor names) before text leaves the app.
+   - Amazon Bedrock Converse API integration (Amazon Nova Lite) with optional Guardrail enforcement (`BEDROCK_GUARDRAIL_ID`, `BEDROCK_GUARDRAIL_VERSION`), markdown JSON-fence stripping, and Pydantic v2 schema validation (`HandoverBrief`).
+
+3. **Unified API (`app/main.py`)**
+   - `GET /health` — Reports active SageMaker and Bedrock region/model configuration (`ap-south-1` / `apac.amazon.nova-lite-v1:0`).
+   - `POST /triage` — Calls the live `incident-triage-serverless` endpoint in `ap-south-1`, passes predicted severity and redacted description to `generate_handover_brief`, and degrades gracefully (`"status": "unavailable"`) if Bedrock returns a `ClientError` or `BotoCoreError`.
+
+## Repository Structure
+
+```text
+.
+├── .github/workflows/deploy-model.yml   # CI/CD deployment to SageMaker Serverless
+├── app/main.py                          # FastAPI service (/health, /triage)
+├── data/synthetic_incidents.csv         # Synthetic incident dataset
+├── docs/
+│   ├── evidence/                        # Screenshots of CI/CD, endpoint, API, tests & Bedrock limit
+│   └── technical_decision_note.md       # 1-page architecture & constraint note
+├── fm_service/handover_service.py       # PII redaction, Bedrock Converse & Pydantic validation
+├── ml_pipeline/                         # SageMaker Pipeline scripts
+├── tests/
+│   ├── test_api.py                      # FastAPI endpoint & fallback tests (mocked)
+│   ├── test_evaluation_gate.py          # Model evaluation gate test
+│   └── test_handover_service.py         # PII, fence-strip, guardrail & schema tests (mocked)
+└── requirements.txt
+```
+
+## Setup & Configuration
+
+Create a local `.env` file (excluded from git via `.gitignore`):
+
+```env
+AWS_ACCESS_KEY_ID=<your-iam-key-id>
+AWS_SECRET_ACCESS_KEY=<your-iam-secret>
+AWS_DEFAULT_REGION=ap-south-1
+S3_BUCKET=applied-ai-triage-nirmani-2026
+SAGEMAKER_ROLE_ARN=<your-sagemaker-role-arn>
+
+BEDROCK_REGION=ap-south-1
+BEDROCK_MODEL_ID=apac.amazon.nova-lite-v1:0
+BEDROCK_GUARDRAIL_ID=
+BEDROCK_GUARDRAIL_VERSION=
+```
+
+Install dependencies and run locally:
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+python -m pytest -v
+python -m uvicorn app.main:app --reload
+```
+
+Open `http://127.0.0.1:8000/docs` to test `POST /triage` interactively.
+
+## Current Verification Status
+
+- **Part A (Live in `ap-south-1`):** All 5 SageMaker Pipeline steps succeeded, CI/CD Run #1 (`9874113` on `main`) passed in `3m 34s`, and `incident-triage-serverless` returned `{"predictions": ["Critical"], "confidence": [0.7945]}` via `POST /triage`.
+- **Automated Tests:** 10 offline unit/API tests passing in `1.39s` (`test_api.py`, `test_evaluation_gate.py`, `test_handover_service.py`).
+- **Part B Live Invocation:** Blocked by AWS Free Plan account-level Bedrock throttling (`ThrottlingException: Too many tokens per day`) across both `ap-south-1` and `us-east-1` as of December 30, 2026; see `docs/technical_decision_note.md`.
